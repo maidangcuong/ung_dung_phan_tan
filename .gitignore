@@ -1,0 +1,16 @@
+## Build & Output
+bin/
+obj/
+*.dll
+*.exe
+*.pdb
+
+## Visual Studio & VS Code
+.vs/
+.vscode/
+*.user
+*.suo
+
+## OS files
+.DS_Store
+Thumbs.db

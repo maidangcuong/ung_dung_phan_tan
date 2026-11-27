@@ -23,7 +23,7 @@ Accept: application/json
 ###
 
 ### 3. Gửi tài liệu vào quy trình duyệt (Thay thế ID bên dưới bằng ID thực tế nhận được ở bước 1)
-POST {{DocumentApi_HostAddress}}/documents/YOUR_DOCUMENT_ID_HERE/submit
+POST {{DocumentApi_HostAddress}}/documents/cd4d55f5-9003-49ff-a97e-b2e05e9d03a1/submit
 Content-Type: application/json
 
 {
@@ -34,7 +34,7 @@ Content-Type: application/json
 ###
 
 ### 4. Phê duyệt tài liệu
-POST {{DocumentApi_HostAddress}}/documents/YOUR_DOCUMENT_ID_HERE/approve
+POST {{DocumentApi_HostAddress}}/documents/cd4d55f5-9003-49ff-a97e-b2e05e9d03a1/approve
 Content-Type: application/json
 
 {

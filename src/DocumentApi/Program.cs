@@ -1,6 +1,8 @@
 using DocumentApi.Data;
 using DocumentApi.Models;
+using DocumentApi.Contracts;
 using Microsoft.EntityFrameworkCore;
+using MassTransit;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -8,6 +10,19 @@ var builder = WebApplication.CreateBuilder(args);
 var connStr = builder.Configuration.GetConnectionString("DefaultConnection") 
     ?? "Host=localhost;Port=5433;Database=doc_approval_db;Username=admin;Password=password123";
 builder.Services.AddDbContext<AppDbContext>(opt => opt.UseNpgsql(connStr));
+
+// 2. Cấu hình MassTransit với RabbitMQ
+builder.Services.AddMassTransit(x =>
+{
+    x.UsingRabbitMq((context, cfg) =>
+    {
+        cfg.Host("localhost", "/", h =>
+        {
+            h.Username("guest");
+            h.Password("guest");
+        });
+    });
+});
 
 var app = builder.Build();
 
@@ -18,7 +33,7 @@ using (var scope = app.Services.CreateScope())
     db.Database.EnsureCreated();
 }
 
-// --- 6 ENDPOINTS TỐI THIỂU CHO GIAI ĐOẠN 2 ---
+// --- 6 ENDPOINTS TỐI THIỂU CHO GIAI ĐOẠN 2 & 3 ---
 
 // 1. POST /documents: Tạo tài liệu mới (Trạng thái mặc định: Draft)
 app.MapPost("/documents", async (CreateDocDto dto, AppDbContext db) =>
@@ -62,8 +77,8 @@ app.MapGet("/documents/{id:guid}", async (Guid id, AppDbContext db) =>
     return doc is null ? Results.NotFound(new { message = "Không tìm thấy tài liệu" }) : Results.Ok(doc);
 });
 
-// 4. POST /documents/{id}/submit: Gửi tài liệu vào quy trình (Draft -> Submitted) + State Validation
-app.MapPost("/documents/{id:guid}/submit", async (Guid id, ActionDto dto, AppDbContext db) =>
+// 4. POST /documents/{id}/submit: Gửi tài liệu vào quy trình (Draft -> Submitted) + Publish Event
+app.MapPost("/documents/{id:guid}/submit", async (Guid id, ActionDto dto, AppDbContext db, IPublishEndpoint publishEndpoint) =>
 {
     var doc = await db.Documents.FindAsync(id);
     if (doc is null) return Results.NotFound(new { message = "Không tìm thấy tài liệu" });
@@ -82,11 +97,17 @@ app.MapPost("/documents/{id:guid}/submit", async (Guid id, ActionDto dto, AppDbC
     });
     
     await db.SaveChangesAsync();
+
+    // Bắn sự kiện sang RabbitMQ
+    await publishEndpoint.Publish(new DocumentStatusChangedEvent(
+        doc.Id, doc.Title, "Submitted", dto.Actor, DateTime.UtcNow
+    ));
+
     return Results.Ok(doc);
 });
 
-// 5. POST /documents/{id}/approve: Phê duyệt tài liệu (Submitted -> Approved) + State Validation
-app.MapPost("/documents/{id:guid}/approve", async (Guid id, ActionDto dto, AppDbContext db) =>
+// 5. POST /documents/{id}/approve: Phê duyệt tài liệu (Submitted -> Approved) + Publish Event
+app.MapPost("/documents/{id:guid}/approve", async (Guid id, ActionDto dto, AppDbContext db, IPublishEndpoint publishEndpoint) =>
 {
     var doc = await db.Documents.FindAsync(id);
     if (doc is null) return Results.NotFound(new { message = "Không tìm thấy tài liệu" });
@@ -106,11 +127,17 @@ app.MapPost("/documents/{id:guid}/approve", async (Guid id, ActionDto dto, AppDb
     });
     
     await db.SaveChangesAsync();
+
+    // Bắn sự kiện sang RabbitMQ
+    await publishEndpoint.Publish(new DocumentStatusChangedEvent(
+        doc.Id, doc.Title, "Approved", dto.Actor, DateTime.UtcNow
+    ));
+
     return Results.Ok(doc);
 });
 
-// 6. POST /documents/{id}/reject: Từ chối tài liệu (Submitted -> Rejected) + State Validation
-app.MapPost("/documents/{id:guid}/reject", async (Guid id, ActionDto dto, AppDbContext db) =>
+// 6. POST /documents/{id}/reject: Từ chối tài liệu (Submitted -> Rejected) + Publish Event
+app.MapPost("/documents/{id:guid}/reject", async (Guid id, ActionDto dto, AppDbContext db, IPublishEndpoint publishEndpoint) =>
 {
     var doc = await db.Documents.FindAsync(id);
     if (doc is null) return Results.NotFound(new { message = "Không tìm thấy tài liệu" });
@@ -130,6 +157,12 @@ app.MapPost("/documents/{id:guid}/reject", async (Guid id, ActionDto dto, AppDbC
     });
     
     await db.SaveChangesAsync();
+
+    // Bắn sự kiện sang RabbitMQ
+    await publishEndpoint.Publish(new DocumentStatusChangedEvent(
+        doc.Id, doc.Title, "Rejected", dto.Actor, DateTime.UtcNow
+    ));
+
     return Results.Ok(doc);
 });
 
